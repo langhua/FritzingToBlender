@@ -51,9 +51,23 @@ def check(size, cols, rows, pads):
     dims = (max(v.x for v in bb) - min(v.x for v in bb),
             max(v.y for v in bb) - min(v.y for v in bb),
             max(v.z for v in bb) - min(v.z for v in bb))
+    slab = pb.board_depth(THICKNESS, pb.COPPER_H)
     for got, want, label in ((dims[0], spec.W, "宽"), (dims[1], spec.H, "高"),
-                             (dims[2], THICKNESS, "厚")):
+                             (dims[2], slab, "板身厚度")):
         assert abs(got - want) < TOL, "%s: %s %.3f != %.3f" % (size, label, got, want)
+
+    # 总厚（板身 + 正反面铜箔）必须还是 1.6，铜箔要凸出板面
+    zs = []
+    for obj in coll.objects:
+        if obj.type != 'MESH':
+            continue
+        zs += [(obj.matrix_world @ Vector(c)).z for c in obj.bound_box]
+    total = max(zs) - min(zs)
+    assert abs(total - THICKNESS) < TOL, "%s: 总厚 %.3f != %.3f" % (size, total, THICKNESS)
+    copper_obj = find(coll, "Copper")
+    cbb = [(copper_obj.matrix_world @ Vector(c)).z for c in copper_obj.bound_box]
+    assert max(cbb) - max(v.z for v in bb) > 0.02, "%s: 铜箔没凸出板面" % size
+    assert min(v.z for v in bb) - min(cbb) > 0.02, "%s: 反面铜箔没凸出板面" % size
 
     inv = board.matrix_world.inverted()
 

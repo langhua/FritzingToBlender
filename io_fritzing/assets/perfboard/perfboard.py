@@ -11,7 +11,8 @@
   孔垫        孔 ⌀1.016 mm，孔环外径 1.98 mm
   短边焊盘    每条短边 N 个圆角矩形，朝板内 3.00 mm x 沿边 1.98 mm，圆角 0.51 mm
   安装孔      4 个角，⌀1.78 mm，**孔壁距板边 1.2 mm**
-  板厚        1.6 mm（用户 2026-12-13 定 ✓）；铜箔按 35 µm 画
+  板厚        总厚 1.6 mm（用户 2026-12-13 定 ✓）= 板身 + 正反面铜箔各 0.10 mm；
+              焊盘/孔环/丝印都**高出板面**，斜看不会和板面共面打架
 
 用法（Blender）：N 面板 -> 万能板工具 -> 选规格 -> 生成万能板
 """
@@ -37,8 +38,10 @@ PAD_SEG = 4                  # 每个圆角的细分
 MOUNT_R = 35 * MIL           # 安装孔半径 0.889 mm（⌀1.78）
 MOUNT_XY = 82 * MIL          # 安装孔心到板边 2.08 mm（孔壁距边 1.2 mm）
 
-BOARD_T = 1.6                # 板厚 mm
-COPPER_T = 0.035             # 铜箔厚 35 µm
+BOARD_T = 1.6                # **总**厚度 mm（板身 + 正反面铜箔，用户定 2026-12-13）
+COPPER_H = 0.10              # 铜箔厚度：做厚一点才看得见（实物 35 µm 斜看会共面打架）
+COPPER_EMBED = 0.02          # 铜箔嵌进板身的深度：避开"铜底面/板面"共面
+RING_GAP = 0.01              # 孔环内径比孔半径大一点点：避开"环内壁/孔壁"共面
 SEG = 16                     # 圆周分段
 SILK_SIZE = 42 * MIL         # 丝印字高（font-size 42 mil = 1.067 mm）
 
@@ -209,13 +212,23 @@ C_SILK = "#aebccb"
 
 
 # ── 三个可见对象 ────────────────────────────────────────────────────────
+def board_depth(thickness=BOARD_T, copper_h=COPPER_H):
+    """板身（蓝板）本身的厚度 = 总厚 - 正反面铜箔各一份"""
+    return max(0.2, float(thickness) - 2.0 * float(copper_h))
+
+
 def create_board(spec, thickness=BOARD_T, holes=True, mounting_holes=True,
-                 name=None):
-    """板身：长方体减掉全部通孔（一次布尔，FAST 优先、EXACT 兜底）"""
+                 name=None, copper_h=COPPER_H):
+    """板身：长方体减掉全部通孔（一次布尔，FAST 优先、EXACT 兜底）
+
+    ★ 板身比总厚**薄两份铜箔**：正反面铜箔各占 copper_h，合起来仍是 1.6 mm，
+      但焊盘/孔环能高出板面 ⇒ 斜看不会和板面共面打架（用户 2026-12-13 反馈 ✓）
+    """
     name = name or "Perfboard_%s" % spec.size
     ox, oy = -spec.W / 2.0, -spec.H / 2.0     # 板中心在原点，板底在 z=0
+    depth = board_depth(thickness, copper_h)
     bm = bmesh.new()
-    _add_box(bm, ox, oy, 0.0, ox + spec.W, oy + spec.H, thickness)
+    _add_box(bm, ox, oy, copper_h, ox + spec.W, oy + spec.H, copper_h + depth)
     board = _finish(bm, name)
 
     cut_xy = []
@@ -287,26 +300,35 @@ def _clean_mesh(mesh):
     bm.free()
 
 
-def create_copper(spec, thickness=BOARD_T, rings=True, pads=True, name=None):
-    """铜箔：孔环（正反面都有，**正反面不通**）+ 短边圆角矩形焊盘"""
+def create_copper(spec, thickness=BOARD_T, rings=True, pads=True, name=None,
+                  copper_h=COPPER_H):
+    """铜箔：孔环（正反面都有，**正反面不通**）+ 短边圆角矩形焊盘
+
+    每份铜箔：底面比板面低 COPPER_EMBED（嵌进板身），顶面 = 标称总厚 ⇒
+    既没有共面面、又保持总厚不变；孔环内径比孔半径大 RING_GAP，避开与孔壁共面。
+    """
     name = name or "Perfboard_%s_Copper" % spec.size
     ox, oy = -spec.W / 2.0, -spec.H / 2.0
+    top_of_slab = board_depth(thickness, copper_h) + copper_h   # 板身上表面
+    z_lo = top_of_slab - COPPER_EMBED                           # 正面铜箔底
+    z_hi = float(thickness)                                     # 正面铜箔顶 = 总厚
+    z_lo_b = 0.0                                                # 反面铜箔底
+    z_hi_b = copper_h + COPPER_EMBED                            # 反面铜箔顶（嵌进板身）
+    r_in = HOLE_R + RING_GAP
     bm = bmesh.new()
     if rings:
         for c in range(spec.cols):
             for r in range(spec.rows):
                 x, y = spec.hole_xy(c, r)
-                _add_annulus(bm, x + ox, y + oy, HOLE_R, RING_RO,
-                             thickness, thickness + COPPER_T)   # 正面
-                _add_annulus(bm, x + ox, y + oy, HOLE_R, RING_RO,
-                             -COPPER_T, 0.0)                    # 反面
+                _add_annulus(bm, x + ox, y + oy, r_in, RING_RO, z_lo, z_hi)
+                _add_annulus(bm, x + ox, y + oy, r_in, RING_RO, z_lo_b, z_hi_b)
     if pads:
         for i in range(spec.pads):
             for x, y in spec.pad_xy(i):
                 _add_rounded_rect_prism(bm, x + ox, y + oy, PAD_W, PAD_H, PAD_R,
-                                        thickness, thickness + COPPER_T)
+                                        z_lo, z_hi)
                 _add_rounded_rect_prism(bm, x + ox, y + oy, PAD_W, PAD_H, PAD_R,
-                                        -COPPER_T, 0.0)
+                                        z_lo_b, z_hi_b)
     copper = _finish(bm, name)
     copper.data.materials.clear()
     copper.data.materials.append(create_material(
@@ -314,21 +336,28 @@ def create_copper(spec, thickness=BOARD_T, rings=True, pads=True, name=None):
     return copper
 
 
-def create_silk(spec, thickness=BOARD_T, name=None, font_size=SILK_SIZE):
-    """丝印：底边数字（逆时针 90°、字心对齐列轴线）+ 左侧字母 + 顶边尺寸文字"""
+def create_silk(spec, thickness=BOARD_T, name=None, font_size=SILK_SIZE,
+                copper_h=COPPER_H):
+    """丝印：底边数字（逆时针 90°、字心对齐列轴线）+ 左侧字母 + 顶边尺寸文字
+
+    ★ 文字做成**有厚度**的实体（高出板面 SILK_H），斜看才不会和板面糊在一起
+      （用户 2026-12-13 反馈 ✓）；丝印处没有铜箔，所以贴在板面、不贴铜箔顶面。
+    """
     name = name or "Perfboard_%s_Silk" % spec.size
+    slab_top = board_depth(thickness, copper_h) + copper_h
+    silk_h = max(0.02, copper_h * 0.8)          # 比铜箔略低一点，别盖过焊盘
     base = bpy.data.curves.new(name + "_Font", 'FONT')
     base.size = font_size
     base.align_x = 'CENTER'
     base.align_y = 'CENTER'
-    base.extrude = 0.01
+    base.extrude = silk_h / 2.0                 # 文字沿 ±Z 各长出 extrude ⇒ 总高 silk_h
 
     objs = []
     for text, x, y, rot_z in spec.silk_labels():
         body = base.copy()
         body.body = text
         obj = bpy.data.objects.new("%s_%s" % (name, text.replace("*", "x")), body)
-        obj.location = (x, y, thickness + 0.001)
+        obj.location = (x, y, slab_top + silk_h / 2.0)   # 底面正好落在板面上
         obj.rotation_euler = (0.0, 0.0, math.radians(rot_z))
         bpy.context.scene.collection.objects.link(obj)
         objs.append(obj)
@@ -367,22 +396,31 @@ def _join_objects(objs, name):
 
 def create_perfboard(size="80x60", thickness=BOARD_T, holes=True,
                      mounting_holes=True, rings=True, pads=True, silk=True,
-                     collection=None):
-    """生成一块万能板（板身 + 铜箔 + 丝印），返回所在集合"""
+                     collection=None, copper_h=COPPER_H):
+    """生成一块万能板（板身 + 铜箔 + 丝印），返回所在集合
+
+    `thickness` = **总厚**（板身 + 正反面铜箔）；铜箔各占 `copper_h`，
+    板身 = thickness - 2*copper_h ⇒ 焊盘/孔环/文字都高出板面，斜看不糊。
+    """
     spec = SPECS.get(size)
     if spec is None:
         raise ValueError("未知规格: %s" % size)
     thickness = float(thickness)
+    copper_h = float(copper_h)
+    if thickness <= 2.0 * copper_h + 0.2:
+        copper_h = max(0.02, (thickness - 0.2) / 2.0)   # 铜箔别把板身吃干
 
     if collection is None:
         collection = bpy.data.collections.new("Perfboard_%s" % spec.size)
         bpy.context.scene.collection.children.link(collection)
 
-    objects = [create_board(spec, thickness, holes, mounting_holes)]
+    objects = [create_board(spec, thickness, holes, mounting_holes,
+                            copper_h=copper_h)]
     if rings or pads:
-        objects.append(create_copper(spec, thickness, rings, pads))
+        objects.append(create_copper(spec, thickness, rings, pads,
+                                     copper_h=copper_h))
     if silk:
-        s = create_silk(spec, thickness)
+        s = create_silk(spec, thickness, copper_h=copper_h)
         if s is not None:
             objects.append(s)
 
@@ -410,9 +448,13 @@ _SIZE_ITEMS = [(s[0], "万能板 %s mm（%d x %d 孔，短边 %d 焊盘）"
 class PerfboardProperties(PropertyGroup):
     size: EnumProperty(name="规格", items=_SIZE_ITEMS, default="80x60",
                        description="板子外形尺寸（与 Fritzing 元件一致）")
-    thickness: FloatProperty(name="板厚 (mm)", default=BOARD_T, min=0.2,
+    thickness: FloatProperty(name="总厚度 (mm)", default=BOARD_T, min=0.6,
                              max=10.0, precision=2,
-                             description="FR4 板厚，默认 1.6 mm")
+                             description="含正反面铜箔的总厚度，默认 1.6 mm")
+    copper_height: FloatProperty(name="铜箔/文字凸起 (mm)", default=COPPER_H,
+                                 min=0.02, max=0.4, precision=3,
+                                 description="焊盘、孔环、丝印高出板面的高度；"
+                                             "板身会自动减薄两份，总厚不变")
     holes: BoolProperty(name="孔阵", default=True,
                         description="挖出全部 2.54 mm 孔阵（真通孔）")
     mounting_holes: BoolProperty(name="安装孔", default=True,
@@ -438,7 +480,8 @@ class OBJECT_OT_CreatePerfboard(Operator):
             coll = create_perfboard(
                 size=props.size, thickness=props.thickness, holes=props.holes,
                 mounting_holes=props.mounting_holes, rings=props.rings,
-                pads=props.pads, silk=props.silk)
+                pads=props.pads, silk=props.silk,
+                copper_h=props.copper_height)
         except Exception as e:                      # noqa: BLE001
             self.report({'ERROR'}, "生成失败: %s" % e)
             return {'CANCELLED'}
@@ -486,6 +529,11 @@ class VIEW3D_PT_Perfboard(Panel):
         box = layout.box()
         box.label(text="参数", icon='SETTINGS')
         box.prop(props, "thickness")
+        box.prop(props, "copper_height")
+        col = box.column(align=True)
+        col.label(text="板身 %.2f mm（总厚 %.2f = 板身 + 铜箔 x2）"
+                  % (board_depth(props.thickness, props.copper_height),
+                     props.thickness))
 
         box = layout.box()
         box.label(text="生成哪些特征", icon='MOD_BOOLEAN')

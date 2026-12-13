@@ -3,7 +3,7 @@ schema_version = "1.0.0"
 # Example of manifest file for a Blender extension
 # Change the values according to your extension
 id = "FritzingToBlender"
-version = "0.4.0"
+version = "0.4.1"
 name = "Fritzing To Blender"
 tagline = "Import Fritzing gerber, drill and pnp files into Blender"
 maintainer = "Shi Jinghai"
