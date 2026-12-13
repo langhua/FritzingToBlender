@@ -3,9 +3,9 @@ schema_version = "1.0.0"
 # Example of manifest file for a Blender extension
 # Change the values according to your extension
 id = "FritzingToBlender"
-version = "0.3.0"
+version = "0.4.0"
 name = "Fritzing To Blender"
-tagline = "Import Fritzing gerber, drill and pnp files into Blender."
+tagline = "Import Fritzing gerber, drill and pnp files into Blender"
 maintainer = "Shi Jinghai"
 # Supported types: "add-on", "theme"
 type = "add-on"
@@ -64,9 +64,22 @@ copyright = [
 
 # Optional: build settings.
 # https://docs.blender.org/manual/en/dev/advanced/extensions/command_line_arguments.html#command-line-args-extension-build
-# [build]
-# paths_exclude_pattern = [
-#   "__pycache__/",
-#   "/.git/",
-#   "/*.zip",
-# ]
+[build]
+paths_exclude_pattern = [
+  "__pycache__/",
+  "/.git/",
+  "/.github/",
+  "/.vscode/",
+  "/.pytest_cache/",
+  "/*.zip",
+  # 文档与开发用素材（运行时不需要；不排除的话安装包 ~60 MB）
+  "/docs/",
+  "/images/",
+  "/test/",
+  "/sound/",
+  "/pcb_viewer_for_webpage/",
+  "/individual selection scripts/",
+  "/_extcache/",
+  "/_scratch*/",
+  "/FritzingToBlender.code-workspace",
+]

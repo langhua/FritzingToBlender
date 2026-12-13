@@ -16,6 +16,33 @@ flowchart LR
     style D fill:#f57c00,stroke:#333,stroke-width:2px,color:#fff,font-size:16px
 ```
 
+## 安装
+
+按 Blender **扩展**安装（4.2 起支持；本机实测 4.2.1 / 4.4.3 / 5.0.1 / 5.1.2 / 5.2.0 五个版本都装好并启用 ✓）：
+
+1. 打包（`blender_manifest.toml` 的 `[build]` 已排除 docs/images/test/sound 等，包体约 **0.7 MB**）：
+   ```
+   blender --command extension build --source-dir F:\git\FritzingToBlender --output-dir <输出目录>
+   ```
+2. 安装并启用：
+   ```
+   blender --command extension install-file -r user_default --enable FritzingToBlender-0.4.0.zip
+   ```
+   也可以在 Blender 里「编辑 > 偏好设置 > 获取扩展 > 从磁盘安装」，装完勾选启用。
+3. 批量装到多个版本（PowerShell）：
+   ```powershell
+   foreach ($v in "4.2","4.4","5.0","5.1","5.2") {
+     & "F:\Program Files\Blender Foundation\Blender $v\blender.exe" `
+       --command extension install-file -r user_default --enable F:\git\FritzingToBlender-0.4.0.zip
+   }
+   ```
+4. 装好后：3D 视图按 `N` → 侧栏「万能板工具」；导入类功能在 `File > Import`。
+
+> SVG 渲染那条路（`pcb_tools.render`）需要 `cairocffi` / `pycairo`：
+> `<Blender>/<版本>/python/bin/python.exe -m pip install -r requirements.txt`
+> （Gerber/PNP 导入与万能板生成器本身不需要）。旧方式（4.2 之前）：把本仓目录放进
+> `<Blender>/<版本>/scripts/addons/`。
+
 ## 适用
 Blender 4.2.1 + Bool Tool 1.1.2插件
 
